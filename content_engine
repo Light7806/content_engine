@@ -1,0 +1,80 @@
+import streamlit as st
+from youtube_transcript_api import YouTubeTranscriptApi
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.prompts import PromptTemplate
+
+# --- THE TRUE V2 EXTRACTOR ---
+def get_transcript(video_id):
+    try:
+        api = YouTubeTranscriptApi()
+        transcript_list = api.list(video_id)
+        for transcript in transcript_list:
+            data = transcript.fetch()
+            return " ".join([chunk.text for chunk in data])
+    except Exception as e:
+        print(f"Backend Error: {e}") 
+        return None
+
+# --- THE BRAIN (Now securely accepts the User's API Key) ---
+def generate_content(transcript_text, user_api_key):
+    # We explicitly load the user's key here. The model (flash) is hardcoded by you.
+    llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", google_api_key=user_api_key)
+    
+    prompt = PromptTemplate.from_template("""
+    You are a world-class AI ghostwriter. Read this YouTube transcript and write social media content AS THE CREATOR.
+    Write entirely in the first-person perspective ("I", "me", "my"). 
+    Keep the tone authentic, charismatic, and tech-focused.
+
+    Repurpose the transcript into:
+    1. A highly engaging Twitter/X thread (use emojis).
+    2. A professional LinkedIn post.
+    3. A short blog post summary.
+
+    RAW TRANSCRIPT:
+    {transcript}
+    """)
+    chain = prompt | llm
+    return chain.invoke({"transcript": transcript_text}).content
+
+# --- THE FRONT-END UI ---
+st.set_page_config(page_title="Viral Content Engine", page_icon="🚀", layout="centered")
+st.title("🚀 The Viral Content Engine")
+st.markdown("Turn any YouTube video into a week of social media content in 5 seconds.")
+
+# 1. The API Key Lock
+st.markdown("### 🔑 Step 1: Secure Connection")
+# type="password" hides the text so nobody looking over their shoulder can steal it
+api_key_input = st.text_input("Enter your Gemini API Key (Keys are never saved):", type="password")
+
+# 2. The Target URL
+st.markdown("### 🔗 Step 2: Target Video")
+video_url = st.text_input("Paste YouTube URL here:", placeholder="https://youtu.be/...")
+
+if st.button("Generate My Empire"):
+    # Security Check: Did they actually provide a key?
+    if not api_key_input:
+        st.error("⚠️ Please enter your API key first!")
+    elif not video_url:
+        st.warning("⚠️ Please paste a YouTube URL!")
+    else:
+        try:
+            if "?v=" in video_url:
+                video_id = video_url.split("?v=")[1].split("&")[0]
+            elif "youtu.be/" in video_url:
+                video_id = video_url.split("youtu.be/")[1].split("?")[0]
+            else:
+                video_id = video_url
+            
+            with st.spinner("Hacking into YouTube mainframe & waking up Gemini..."):
+                raw_text = get_transcript(video_id)
+                
+                if raw_text:
+                    # We pass both the text AND the user's secret key to the brain
+                    final_content = generate_content(raw_text, api_key_input)
+                    st.success("✅ Content Generated Successfully!")
+                    st.markdown("---")
+                    st.markdown(final_content)
+                else:
+                    st.error("❌ Could not extract transcript. Make sure the video has captions enabled!")
+        except Exception as e:
+            st.error("❌ Invalid API Key or URL error. Please check your credentials and try again.")
